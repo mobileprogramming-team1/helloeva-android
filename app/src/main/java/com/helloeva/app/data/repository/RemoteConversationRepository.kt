@@ -10,6 +10,7 @@ import com.helloeva.app.data.model.ConversationHistory
 import com.helloeva.app.data.model.ConversationStatus
 import com.helloeva.app.data.model.FinalFeedback
 import com.helloeva.app.data.model.Grade
+import com.helloeva.app.data.model.QUESTIONS_PER_TEST
 import com.helloeva.app.data.model.Question
 import com.helloeva.app.data.model.QuestionDetail
 import com.helloeva.app.data.model.ReplayResult
@@ -27,6 +28,7 @@ import com.helloeva.app.data.remote.dto.OverallFeedbackResponse
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 class RemoteConversationRepository(
@@ -121,6 +123,7 @@ class RemoteConversationRepository(
             text = q.questionText ?: "",
             audioUrl = q.questionAudioUrl,
             durationSeconds = q.questionAudioDurationSeconds,
+            replayRemaining = q.replayRemaining,
         )
     }
 
@@ -135,11 +138,15 @@ class RemoteConversationRepository(
                 feedback = q.feedback!!,
             )
         }
-        val finalFeedback = try {
-            getOverallFeedback(conversationId)
-        } catch (_: Exception) {
-            null
-        }
+        val finalFeedback = if (detail.status == ConversationStatus.COMPLETED) {
+            try {
+                getOverallFeedback(conversationId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else null
         return ConversationHistory(
             conversation = summary,
             turns = turns,
@@ -157,8 +164,9 @@ class RemoteConversationRepository(
         return response.toDomain()
     }
 
+    /** After question 15. POST is safe to repeat: it returns the existing feedback if there is one. */
     override suspend fun getFinalFeedback(conversationId: Long): FinalFeedback {
-        return getOverallFeedback(conversationId)
+        return createOverallFeedback(conversationId)
     }
 
     private fun ConversationSummaryDto.toDomain(): Conversation {
@@ -212,7 +220,7 @@ class RemoteConversationRepository(
             createdAt = createdAt,
             status = status,
             resultGrade = overallEstimatedGrade,
-            currentQuestion = currentQuestionNumber ?: 1,
+            currentQuestion = currentQuestionNumber ?: (QUESTIONS_PER_TEST + 1), // null = all answered
         )
     }
 
