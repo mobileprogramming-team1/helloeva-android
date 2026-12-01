@@ -1,0 +1,262 @@
+package com.helloeva.app.data.repository
+
+import com.helloeva.app.data.model.AnswerDetail
+import com.helloeva.app.data.model.AnswerFeedback
+import com.helloeva.app.data.model.AnswerResult
+import com.helloeva.app.data.model.AreaScores
+import com.helloeva.app.data.model.Conversation
+import com.helloeva.app.data.model.ConversationDetail
+import com.helloeva.app.data.model.ConversationHistory
+import com.helloeva.app.data.model.ConversationStatus
+import com.helloeva.app.data.model.FinalFeedback
+import com.helloeva.app.data.model.Grade
+import com.helloeva.app.data.model.Question
+import com.helloeva.app.data.model.QuestionDetail
+import com.helloeva.app.data.model.ReplayResult
+import com.helloeva.app.data.model.SurveyOption
+import com.helloeva.app.data.model.SurveyStep
+import com.helloeva.app.data.model.SurveySteps
+import com.helloeva.app.data.model.Turn
+import com.helloeva.app.data.remote.HelloEvaApiService
+import com.helloeva.app.data.remote.dto.AnswerFeedbackDto
+import com.helloeva.app.data.remote.dto.BackgroundSurveyDto
+import com.helloeva.app.data.remote.dto.ConversationDetailResponse
+import com.helloeva.app.data.remote.dto.ConversationSummaryDto
+import com.helloeva.app.data.remote.dto.CreateConversationRequest
+import com.helloeva.app.data.remote.dto.OverallFeedbackResponse
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
+
+class RemoteConversationRepository(
+    private val apiService: HelloEvaApiService,
+) : ConversationRepository {
+
+    override suspend fun getConversations(): List<Conversation> {
+        return getConversations(status = null)
+    }
+
+    override suspend fun getConversations(status: String?): List<Conversation> {
+        val response = apiService.getConversations(status = status)
+        return response.items.map { it.toDomain() }
+    }
+
+    override suspend fun getSurveySteps(): SurveySteps {
+        val response = apiService.getBackgroundSurveySteps()
+        return SurveySteps(
+            minTotalSelections = response.minTotalSelections,
+            steps = response.steps.map { step ->
+                SurveyStep(
+                    id = step.id,
+                    category = step.category,
+                    question = step.question,
+                    multiSelect = step.multiSelect,
+                    minSelect = step.minSelect,
+                    options = step.options.map { SurveyOption(code = it.code, name = it.name) },
+                )
+            },
+        )
+    }
+
+    override suspend fun createConversation(
+        targetGrade: Grade,
+        survey: Map<String, Set<String>>,
+    ): Conversation {
+        val surveyDto = BackgroundSurveyDto(
+            job = survey["job"]?.firstOrNull(),
+            student = survey["student"]?.firstOrNull(),
+            recentCourse = survey["course"]?.firstOrNull(),
+            residence = survey["housing"]?.firstOrNull(),
+            leisures = survey["leisure"]?.toList() ?: emptyList(),
+            hobbies = survey["hobby"]?.toList() ?: emptyList(),
+            sports = survey["sport"]?.toList() ?: emptyList(),
+            travels = survey["travel"]?.toList() ?: emptyList(),
+        )
+        val request = CreateConversationRequest(
+            targetGrade = targetGrade.name,
+            backgroundSurvey = surveyDto,
+        )
+        val response = apiService.createConversation(request)
+        return getConversationDetail(response.conversationId).toConversationSummary()
+    }
+
+    override suspend fun getConversationDetail(conversationId: Long): ConversationDetail {
+        val response = apiService.getConversationDetail(conversationId)
+        return response.toDomain()
+    }
+
+    override suspend fun replayQuestion(conversationId: Long, questionNumber: Int): ReplayResult {
+        val response = apiService.replayQuestion(conversationId, questionNumber)
+        return ReplayResult(
+            questionNumber = response.questionNumber,
+            replayRemaining = response.replayRemaining,
+            questionAudioUrl = response.questionAudioUrl,
+        )
+    }
+
+    override suspend fun submitAnswer(
+        conversationId: Long,
+        index: Int,
+        audio: File?,
+    ): AnswerResult {
+        val part = audio?.let { file ->
+            val requestFile = file.asRequestBody("audio/*".toMediaTypeOrNull())
+            MultipartBody.Part.createFormData("audio", file.name, requestFile)
+        }
+        val response = apiService.submitAnswer(conversationId, index, part)
+        return AnswerResult(
+            questionText = response.questionText,
+            answerText = response.answer.transcript,
+            feedback = response.feedback.toDomain(),
+        )
+    }
+
+    override suspend fun getQuestion(conversationId: Long, index: Int): Question {
+        val detail = getConversationDetail(conversationId)
+        val q = detail.questions.firstOrNull { it.questionNumber == index }
+            ?: throw IllegalArgumentException("Question $index not found")
+        return Question(
+            index = q.questionNumber,
+            text = q.questionText ?: "",
+            audioUrl = q.questionAudioUrl,
+            durationSeconds = q.questionAudioDurationSeconds,
+        )
+    }
+
+    override suspend fun getHistory(conversationId: Long): ConversationHistory {
+        val detail = getConversationDetail(conversationId)
+        val summary = detail.toConversationSummary()
+        val turns = detail.questions.filter { it.answer != null && it.feedback != null }.map { q ->
+            Turn(
+                index = q.questionNumber,
+                questionText = q.questionText ?: "",
+                answerText = q.answer!!.transcript,
+                feedback = q.feedback!!,
+            )
+        }
+        val finalFeedback = try {
+            getOverallFeedback(conversationId)
+        } catch (_: Exception) {
+            null
+        }
+        return ConversationHistory(
+            conversation = summary,
+            turns = turns,
+            finalFeedback = finalFeedback,
+        )
+    }
+
+    override suspend fun createOverallFeedback(conversationId: Long): FinalFeedback {
+        val response = apiService.createOverallFeedback(conversationId)
+        return response.toDomain()
+    }
+
+    override suspend fun getOverallFeedback(conversationId: Long): FinalFeedback {
+        val response = apiService.getOverallFeedback(conversationId)
+        return response.toDomain()
+    }
+
+    override suspend fun getFinalFeedback(conversationId: Long): FinalFeedback {
+        return getOverallFeedback(conversationId)
+    }
+
+    private fun ConversationSummaryDto.toDomain(): Conversation {
+        return Conversation(
+            id = conversationId,
+            round = round,
+            targetGrade = parseGrade(targetGrade),
+            createdAt = createdAt,
+            status = parseStatus(status),
+            resultGrade = overallEstimatedGrade?.let { parseGrade(it) },
+            currentQuestion = 1,
+        )
+    }
+
+    private fun ConversationDetailResponse.toDomain(): ConversationDetail {
+        return ConversationDetail(
+            id = conversationId,
+            round = round,
+            targetGrade = parseGrade(targetGrade),
+            status = parseStatus(status),
+            totalQuestionCount = totalQuestionCount,
+            currentQuestionNumber = currentQuestionNumber,
+            overallEstimatedGrade = overallEstimatedGrade?.let { parseGrade(it) },
+            createdAt = createdAt,
+            questions = questions.map { q ->
+                QuestionDetail(
+                    questionNumber = q.questionNumber,
+                    questionAudioUrl = q.questionAudioUrl,
+                    questionAudioDurationSeconds = q.questionAudioDurationSeconds,
+                    questionText = q.questionText,
+                    replayRemaining = q.replayRemaining,
+                    answer = q.answer?.let { a ->
+                        AnswerDetail(
+                            transcript = a.transcript,
+                            audioUrl = a.audioUrl,
+                            durationSeconds = a.durationSeconds,
+                            answeredAt = a.answeredAt,
+                        )
+                    },
+                    feedback = q.feedback?.toDomain(),
+                )
+            },
+        )
+    }
+
+    private fun ConversationDetail.toConversationSummary(): Conversation {
+        return Conversation(
+            id = id,
+            round = round,
+            targetGrade = targetGrade,
+            createdAt = createdAt,
+            status = status,
+            resultGrade = overallEstimatedGrade,
+            currentQuestion = currentQuestionNumber ?: 1,
+        )
+    }
+
+    private fun AnswerFeedbackDto.toDomain(): AnswerFeedback {
+        return AnswerFeedback(
+            expectedGrade = parseGrade(estimatedGrade),
+            targetGrade = parseGrade(targetGrade),
+            developTips = improvementTips,
+            recommendedScript = recommendedScript,
+            keywords = keyExpressions,
+        )
+    }
+
+    private fun OverallFeedbackResponse.toDomain(): FinalFeedback {
+        return FinalFeedback(
+            overallGrade = parseGrade(overallEstimatedGrade),
+            targetGrade = parseGrade(targetGrade),
+            scores = AreaScores(
+                fluency = areaScores.fluency,
+                vocabulary = areaScores.vocabulary,
+                grammar = areaScores.grammar,
+                structure = areaScores.organization,
+            ),
+            strengths = strengths,
+            improvements = weaknesses,
+            recommendations = recommendedStudies,
+            frequentExpressions = frequentExpressions,
+            closingMessage = closingMessage,
+        )
+    }
+
+    private fun parseGrade(value: String): Grade {
+        return try {
+            Grade.valueOf(value)
+        } catch (_: Exception) {
+            Grade.IM2
+        }
+    }
+
+    private fun parseStatus(value: String): ConversationStatus {
+        return try {
+            ConversationStatus.valueOf(value)
+        } catch (_: Exception) {
+            ConversationStatus.IN_PROGRESS
+        }
+    }
+}

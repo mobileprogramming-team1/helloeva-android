@@ -2,10 +2,13 @@ package com.helloeva.app.data.repository
 
 import com.helloeva.app.data.model.AnswerResult
 import com.helloeva.app.data.model.Conversation
+import com.helloeva.app.data.model.ConversationDetail
 import com.helloeva.app.data.model.ConversationHistory
 import com.helloeva.app.data.model.FinalFeedback
 import com.helloeva.app.data.model.Grade
 import com.helloeva.app.data.model.Question
+import com.helloeva.app.data.model.ReplayResult
+import com.helloeva.app.data.model.SurveySteps
 import java.io.File
 
 /**
@@ -15,6 +18,7 @@ import java.io.File
  */
 interface ConversationRepository {
     suspend fun getConversations(): List<Conversation>
+    suspend fun getConversations(status: String?): List<Conversation> = getConversations()
 
     suspend fun getHistory(conversationId: Long): ConversationHistory
 
@@ -27,4 +31,11 @@ interface ConversationRepository {
     suspend fun submitAnswer(conversationId: Long, index: Int, audio: File?): AnswerResult
 
     suspend fun getFinalFeedback(conversationId: Long): FinalFeedback
+
+    // New REST API methods
+    suspend fun getSurveySteps(): SurveySteps
+    suspend fun getConversationDetail(conversationId: Long): ConversationDetail
+    suspend fun replayQuestion(conversationId: Long, questionNumber: Int): ReplayResult
+    suspend fun createOverallFeedback(conversationId: Long): FinalFeedback
+    suspend fun getOverallFeedback(conversationId: Long): FinalFeedback = getFinalFeedback(conversationId)
 }

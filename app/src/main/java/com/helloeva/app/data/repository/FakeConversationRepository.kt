@@ -4,12 +4,18 @@ import com.helloeva.app.data.model.AnswerFeedback
 import com.helloeva.app.data.model.AnswerResult
 import com.helloeva.app.data.model.AreaScores
 import com.helloeva.app.data.model.Conversation
+import com.helloeva.app.data.model.ConversationDetail
 import com.helloeva.app.data.model.ConversationHistory
 import com.helloeva.app.data.model.ConversationStatus
 import com.helloeva.app.data.model.FinalFeedback
 import com.helloeva.app.data.model.Grade
 import com.helloeva.app.data.model.QUESTIONS_PER_TEST
 import com.helloeva.app.data.model.Question
+import com.helloeva.app.data.model.QuestionDetail
+import com.helloeva.app.data.model.ReplayResult
+import com.helloeva.app.data.model.SurveyOption
+import com.helloeva.app.data.model.SurveyStep
+import com.helloeva.app.data.model.SurveySteps
 import com.helloeva.app.data.model.Turn
 import kotlinx.coroutines.delay
 import java.io.File
@@ -83,6 +89,52 @@ class FakeConversationRepository : ConversationRepository {
             it.copy(status = ConversationStatus.COMPLETED, resultGrade = Grade.IM3)
         }
         return finalFeedback(conversation.targetGrade, Grade.IM3)
+    }
+
+    override suspend fun getSurveySteps(): SurveySteps {
+        delay(NETWORK_DELAY)
+        return SurveySteps(
+            minTotalSelections = 12,
+            steps = listOf(
+                SurveyStep("job", "직업", "현재 귀하는 어느 분야에 종사하고 계십니까?", false, 1, listOf(SurveyOption("JOB_1", "사업/회사 근무"))),
+            ),
+        )
+    }
+
+    override suspend fun getConversationDetail(conversationId: Long): ConversationDetail {
+        delay(NETWORK_DELAY)
+        val conv = conversations.first { it.id == conversationId }
+        return ConversationDetail(
+            id = conv.id,
+            round = conv.round,
+            targetGrade = conv.targetGrade,
+            status = conv.status,
+            totalQuestionCount = QUESTIONS_PER_TEST,
+            currentQuestionNumber = conv.currentQuestion,
+            overallEstimatedGrade = conv.resultGrade,
+            createdAt = conv.createdAt,
+            questions = (1..15).map { index ->
+                QuestionDetail(
+                    questionNumber = index,
+                    questionAudioUrl = null,
+                    questionAudioDurationSeconds = 15,
+                    questionText = "Question $index",
+                )
+            },
+        )
+    }
+
+    override suspend fun replayQuestion(conversationId: Long, questionNumber: Int): ReplayResult {
+        delay(NETWORK_DELAY)
+        return ReplayResult(questionNumber = questionNumber, replayRemaining = 0, questionAudioUrl = "")
+    }
+
+    override suspend fun createOverallFeedback(conversationId: Long): FinalFeedback {
+        return getFinalFeedback(conversationId)
+    }
+
+    override suspend fun getOverallFeedback(conversationId: Long): FinalFeedback {
+        return getFinalFeedback(conversationId)
     }
 
     private fun updateConversation(id: Long, transform: (Conversation) -> Conversation) {

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Hello Eva</string>
+    <string name="kakao_native_app_key">549619c19b9f9fe4c9bfceb94cc2fa21</string>
 </resources>
