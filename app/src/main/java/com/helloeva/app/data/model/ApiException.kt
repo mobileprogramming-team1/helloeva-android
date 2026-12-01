@@ -1,6 +1,7 @@
 package com.helloeva.app.data.model
 
 import kotlinx.serialization.Serializable
+import java.io.IOException
 
 @Serializable
 data class FieldError(
@@ -13,4 +14,4 @@ class ApiException(
     val code: String?,
     override val message: String,
     val errors: List<FieldError>? = null,
-) : Exception(message)
+) : IOException(message) // OkHttp only passes IOExceptions from an interceptor back to the caller; anything else crashes the app

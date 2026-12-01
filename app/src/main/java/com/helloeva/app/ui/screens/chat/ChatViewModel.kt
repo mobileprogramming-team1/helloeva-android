@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.navigation.toRoute
 import com.helloeva.app.audio.AnswerRecorder
 import com.helloeva.app.audio.QuestionPlayer
+import com.helloeva.app.data.model.ApiException
 import com.helloeva.app.data.model.ConversationStatus
 import com.helloeva.app.data.model.FinalFeedback
 import com.helloeva.app.data.model.Grade
@@ -93,18 +94,22 @@ class ChatViewModel(
             val history = callOrShowError("대화를 불러오지 못했어요", retry = ::loadHistory) {
                 repository.getHistory(conversationId)
             } ?: return@launch
+            // Resume where the server says. Never ask an answered question again.
+            val next = maxOf(history.conversation.currentQuestion, history.turns.size + 1)
             _uiState.update {
                 it.copy(
                     targetGrade = history.conversation.targetGrade,
                     turns = history.turns,
-                    questionIndex = (history.turns.size + 1).coerceAtMost(QUESTIONS_PER_TEST),
+                    questionIndex = next.coerceAtMost(QUESTIONS_PER_TEST),
                     finalFeedback = history.finalFeedback,
                 )
             }
-            if (history.conversation.status == ConversationStatus.COMPLETED) {
-                _uiState.update { it.copy(phase = ChatPhase.FINISHED, questionIndex = QUESTIONS_PER_TEST) }
-            } else {
-                startQuestion()
+            when {
+                history.conversation.status == ConversationStatus.COMPLETED ->
+                    _uiState.update { it.copy(phase = ChatPhase.FINISHED, questionIndex = QUESTIONS_PER_TEST) }
+                // All 15 answered but the user left before the final feedback was made.
+                next > QUESTIONS_PER_TEST -> loadFinalFeedback()
+                else -> startQuestion()
             }
         }
     }
@@ -117,7 +122,7 @@ class ChatViewModel(
                 repository.getQuestion(conversationId, _uiState.value.questionIndex)
             } ?: return@launch
             questionAudioUrl = question.audioUrl
-            _uiState.update { it.copy(questionSeconds = question.durationSeconds) }
+            _uiState.update { it.copy(questionSeconds = question.durationSeconds, replaysLeft = question.replayRemaining) }
             playQuestion()
         }
     }
@@ -146,16 +151,34 @@ class ChatViewModel(
         }
     }
 
+    /** The server counts replays: ask it first, then play the audio it returns. */
     fun replay() {
         val state = _uiState.value
-        if (state.phase != ChatPhase.READY || state.replaysLeft <= 0) return
-        _uiState.update { it.copy(replaysLeft = it.replaysLeft - 1) }
-        playbackJob = viewModelScope.launch { playQuestion() }
+        if (state.phase != ChatPhase.READY || state.replaysLeft <= 0 || playbackJob?.isActive == true) return
+        playbackJob = viewModelScope.launch {
+            val result = try {
+                repository.replayQuestion(conversationId, state.questionIndex)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                // 409 REPLAY_LIMIT_EXCEEDED: the server says this question was already replayed.
+                if (e.status == 409) _uiState.update { it.copy(replaysLeft = 0) }
+                _uiState.update { it.copy(notice = e.message) }
+                return@launch
+            } catch (e: Exception) {
+                _uiState.update { it.copy(notice = errorMessage(e, "다시 듣기를 할 수 없어요")) }
+                return@launch
+            }
+            if (result.questionAudioUrl.isNotBlank()) questionAudioUrl = result.questionAudioUrl
+            _uiState.update { it.copy(replaysLeft = result.replayRemaining) }
+            playQuestion()
+        }
     }
 
     /** Call only after RECORD_AUDIO is granted (ChatScreen checks). */
     fun startRecording() {
-        if (_uiState.value.phase != ChatPhase.READY) return
+        // Also wait while a replay request is on its way, or the replay would start playing mid-answer.
+        if (_uiState.value.phase != ChatPhase.READY || playbackJob?.isActive == true) return
         try {
             recorder.start()
         } catch (e: Exception) {
@@ -222,11 +245,11 @@ class ChatViewModel(
         _uiState.update { it.copy(phase = ChatPhase.READY, recordSeconds = 0, notice = null) }
     }
 
-    // TODO: once Part A adds an API error type, show the server's `message` (it's written for users).
-    @Suppress("UNUSED_PARAMETER")
-    private fun errorMessage(e: Exception, what: String): String =
-        "$what. 인터넷 연결을 확인해 주세요"
-
+    /** The server's `message` is written for users, so show it as is. Anything else is a network problem. */
+    private fun errorMessage(e: Exception, what: String): String = when (e) {
+        is ApiException -> e.message
+        else -> "$what. 인터넷 연결을 확인해 주세요"
+    }
 
     /** The user left the screen (Home, another app, a call): pause the question, throw away a half-finished answer. */
     fun onScreenPaused() {

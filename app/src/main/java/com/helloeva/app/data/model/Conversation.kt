@@ -26,6 +26,7 @@ data class Question(
     val text: String,
     val audioUrl: String?,          // TTS audio; null in the fake repo
     val durationSeconds: Int,
+    val replayRemaining: Int = 1,   // counted by the server
 )
 
 /** Result of submitting an answer (STT + analysis). */
