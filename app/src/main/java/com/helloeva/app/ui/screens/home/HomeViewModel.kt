@@ -20,6 +20,8 @@ data class HomeUiState(
     val loading: Boolean = true,
     val conversations: List<Conversation> = emptyList(),
     val filter: HomeFilter = HomeFilter.ALL,
+    /** Loading the list failed: shows "다시 시도" instead of the list. */
+    val error: String? = null,
 ) {
     val visible: List<Conversation>
         get() = when (filter) {
@@ -35,9 +37,14 @@ class HomeViewModel(private val repository: ConversationRepository) : ViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            _uiState.update { it.copy(loading = true) }
-            val list = repository.getConversations()
-            _uiState.update { it.copy(loading = false, conversations = list) }
+            _uiState.update { it.copy(loading = true, error = null) }
+            runCatching { repository.getConversations() }
+                .onSuccess { list -> _uiState.update { it.copy(loading = false, conversations = list) } }
+                .onFailure { e ->
+                    _uiState.update {
+                        it.copy(loading = false, error = e.message ?: "대화 목록을 불러오지 못했어요.")
+                    }
+                }
         }
     }
 

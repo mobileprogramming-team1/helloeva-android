@@ -125,6 +125,14 @@ fun SurveyScreen(
             }
         }
 
+        state.error?.let { message ->
+            Text(
+                message,
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = EvaColors.Danger,
+            )
+        }
         PrimaryButton(
             text = if (state.isLastPage) "완료" else "다음",
             onClick = { viewModel.nextPage(onCreated) },

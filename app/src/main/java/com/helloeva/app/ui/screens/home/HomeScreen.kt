@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +76,7 @@ fun HomeScreen(
         }
         item {
             Banner(
-                isEmpty = !state.loading && state.conversations.isEmpty(),
+                isEmpty = !state.loading && state.error == null && state.conversations.isEmpty(),
                 nextRound = (state.conversations.maxOfOrNull { it.round } ?: 0) + 1,
                 onStart = onNewConversation,
                 modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
@@ -94,6 +95,16 @@ fun HomeScreen(
             state.loading -> item {
                 Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = EvaColors.Blue)
+                }
+            }
+            state.error != null -> item {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(state.error!!, style = MaterialTheme.typography.bodyMedium, color = EvaColors.Gray500)
+                    TextButton(onClick = viewModel::refresh) { Text("다시 시도") }
                 }
             }
             state.conversations.isEmpty() -> item { EmptyState() }

@@ -22,6 +22,8 @@ data class CreateUiState(
     /** page id → selected options */
     val answers: Map<String, Set<String>> = emptyMap(),
     val submitting: Boolean = false,
+    /** Creating the conversation failed; shown under the button. */
+    val error: String? = null,
 ) {
     val pages: List<SurveyPage> get() = SurveyData.pages
     val page: SurveyPage get() = pages[pageIndex]
@@ -69,10 +71,17 @@ class CreateConversationViewModel(private val repository: ConversationRepository
         }
         val grade = state.targetGrade ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(submitting = true) }
-            val conversation = repository.createConversation(grade, state.answers)
-            _uiState.update { it.copy(submitting = false) }
-            onCreated(conversation.id)
+            _uiState.update { it.copy(submitting = true, error = null) }
+            runCatching { repository.createConversation(grade, state.answers) }
+                .onSuccess { conversation ->
+                    _uiState.update { it.copy(submitting = false) }
+                    onCreated(conversation.id)
+                }
+                .onFailure { e ->
+                    _uiState.update {
+                        it.copy(submitting = false, error = e.message ?: "모의고사를 만들지 못했어요. 다시 시도해 주세요.")
+                    }
+                }
         }
     }
 

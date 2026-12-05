@@ -58,8 +58,6 @@ class AppContainer(context: Context) {
         apiService?.let { RemoteConversationRepository(it) }
             ?: FakeConversationRepository()
     }
-
-    var onboardingDone: Boolean = false
 }
 
 private fun String.ensureTrailingSlash(): String {
