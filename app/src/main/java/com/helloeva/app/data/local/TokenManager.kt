@@ -3,6 +3,7 @@ package com.helloeva.app.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,6 +17,7 @@ class TokenManager(private val context: Context) {
 
     companion object {
         private val ACCESS_TOKEN_KEY = stringPreferencesKey("access_token")
+        private val ONBOARDING_DONE_KEY = booleanPreferencesKey("onboarding_done")
     }
 
     val accessTokenFlow: Flow<String?> = context.dataStore.data.map { preferences ->
@@ -35,6 +37,16 @@ class TokenManager(private val context: Context) {
     suspend fun clearAccessToken() {
         context.dataStore.edit { preferences ->
             preferences.remove(ACCESS_TOKEN_KEY)
+        }
+    }
+
+    /** Onboarding is shown once per install; kept across logout. */
+    suspend fun isOnboardingDone(): Boolean =
+        context.dataStore.data.map { it[ONBOARDING_DONE_KEY] ?: false }.firstOrNull() ?: false
+
+    suspend fun setOnboardingDone() {
+        context.dataStore.edit { preferences ->
+            preferences[ONBOARDING_DONE_KEY] = true
         }
     }
 }

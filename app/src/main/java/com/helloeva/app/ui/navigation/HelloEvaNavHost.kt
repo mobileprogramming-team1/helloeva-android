@@ -1,9 +1,12 @@
 package com.helloeva.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,8 +21,11 @@ import com.helloeva.app.ui.screens.create.TargetGradeScreen
 import com.helloeva.app.ui.screens.home.HomeScreen
 import com.helloeva.app.ui.screens.login.LoginScreen
 import com.helloeva.app.ui.screens.onboarding.OnboardingScreen
+import com.helloeva.app.ui.screens.settings.InfoPage
+import com.helloeva.app.ui.screens.settings.InfoScreen
 import com.helloeva.app.ui.screens.settings.SettingsScreen
 import com.helloeva.app.ui.screens.start.StartScreen
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 // Type-safe routes
@@ -27,6 +33,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object OnboardingRoute
 @Serializable data object HomeRoute
 @Serializable data object SettingsRoute
+@Serializable data class InfoRoute(val page: String)
 @Serializable data object CreateGraph
 @Serializable data object TargetGradeRoute
 @Serializable data object SurveyRoute
@@ -35,28 +42,51 @@ import kotlinx.serialization.Serializable
 
 /**
  * login ─(first run)→ onboarding → home
- * home → settings
+ * home → settings → notice / terms / privacy
+ * A saved token skips login; losing it (logout, withdraw, 401) goes back to login.
  * home → [create: target grade → survey 1..8] → start → chat
  * home → chat (resume / read-only)
  */
 @Composable
 fun HelloEvaNavHost(navController: NavHostController = rememberNavController()) {
     val container = (LocalContext.current.applicationContext as HelloEvaApp).container
+    val scope = rememberCoroutineScope()
+
+    fun goToLogin() {
+        if (navController.currentDestination?.hasRoute(LoginRoute::class) == true) return
+        navController.navigate(LoginRoute) {
+            popUpTo(navController.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
+    fun goAfterLogin() {
+        scope.launch {
+            val next: Any = if (container.tokenManager.isOnboardingDone()) HomeRoute else OnboardingRoute
+            navController.navigate(next) { popUpTo(LoginRoute) { inclusive = true } }
+        }
+    }
+
+    // The token is removed on logout, withdraw and any 401 (AuthInterceptor).
+    LaunchedEffect(Unit) {
+        container.tokenManager.accessTokenFlow.collect { token ->
+            if (token.isNullOrEmpty()) goToLogin()
+        }
+    }
 
     NavHost(navController = navController, startDestination = LoginRoute) {
         composable<LoginRoute> {
-            LoginScreen(onLoginSuccess = {
-                if (container.onboardingDone) {
-                    navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
-                } else {
-                    navController.navigate(OnboardingRoute) { popUpTo(LoginRoute) { inclusive = true } }
-                }
-            })
+            LaunchedEffect(Unit) {
+                if (container.authRepository.isLoggedIn()) goAfterLogin()
+            }
+            LoginScreen(onLoginSuccess = ::goAfterLogin)
         }
         composable<OnboardingRoute> {
             OnboardingScreen(onFinish = {
-                container.onboardingDone = true
-                navController.navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } }
+                scope.launch {
+                    container.tokenManager.setOnboardingDone()
+                    navController.navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } }
+                }
             })
         }
         composable<HomeRoute> {
@@ -69,11 +99,13 @@ fun HelloEvaNavHost(navController: NavHostController = rememberNavController()) 
         composable<SettingsRoute> {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
-                onLogout = {
-                    // TODO: clear the saved token
-                    navController.navigate(LoginRoute) { popUpTo(navController.graph.id) { inclusive = true } }
-                },
+                onOpenInfo = { page -> navController.navigate(InfoRoute(page.name)) },
+                onSignedOut = ::goToLogin,
             )
+        }
+        composable<InfoRoute> { entry ->
+            val page = InfoPage.valueOf(entry.toRoute<InfoRoute>().page)
+            InfoScreen(page, onBack = { navController.popBackStack() })
         }
         navigation<CreateGraph>(startDestination = TargetGradeRoute) {
             composable<TargetGradeRoute> { entry ->
