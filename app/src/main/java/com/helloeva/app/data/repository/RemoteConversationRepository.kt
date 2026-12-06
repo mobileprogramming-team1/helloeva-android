@@ -52,12 +52,12 @@ class RemoteConversationRepository(
             minTotalSelections = response.minTotalSelections,
             steps = response.steps.map { step ->
                 SurveyStep(
-                    id = step.id,
-                    category = step.category,
+                    id = step.key,
+                    category = step.title,
                     question = step.question,
-                    multiSelect = step.multiSelect,
-                    minSelect = step.minSelect,
-                    options = step.options.map { SurveyOption(code = it.code, name = it.name) },
+                    multiSelect = step.selectionType == "MULTIPLE",
+                    minSelect = step.minSelections,
+                    options = step.options.map { SurveyOption(code = it.code, name = it.label) },
                 )
             },
         )
@@ -67,15 +67,23 @@ class RemoteConversationRepository(
         targetGrade: Grade,
         survey: Map<String, Set<String>>,
     ): Conversation {
+        // The survey screen keeps the on-screen labels; the server wants each option's code.
+        val serverSteps = getSurveySteps().steps.associateBy { it.id }
+        fun codes(serverKey: String, pageId: String): List<String> =
+            survey[pageId].orEmpty().map { picked ->
+                serverSteps[serverKey]?.options
+                    ?.firstOrNull { it.name == picked || it.code == picked }?.code
+                    ?: throw IllegalStateException("설문 선택지를 찾지 못했어요: $picked")
+            }
         val surveyDto = BackgroundSurveyDto(
-            job = survey["job"]?.firstOrNull(),
-            student = survey["student"]?.firstOrNull(),
-            recentCourse = survey["course"]?.firstOrNull(),
-            residence = survey["housing"]?.firstOrNull(),
-            leisures = survey["leisure"]?.toList() ?: emptyList(),
-            hobbies = survey["hobby"]?.toList() ?: emptyList(),
-            sports = survey["sport"]?.toList() ?: emptyList(),
-            travels = survey["travel"]?.toList() ?: emptyList(),
+            job = codes("job", "job").firstOrNull(),
+            student = codes("student", "student").firstOrNull(),
+            recentCourse = codes("recentCourse", "course").firstOrNull(),
+            residence = codes("residence", "housing").firstOrNull(),
+            leisures = codes("leisures", "leisure"),
+            hobbies = codes("hobbies", "hobby"),
+            sports = codes("sports", "sport"),
+            travels = codes("travels", "travel"),
         )
         val request = CreateConversationRequest(
             targetGrade = targetGrade.name,
