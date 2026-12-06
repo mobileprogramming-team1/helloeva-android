@@ -1,6 +1,7 @@
 package com.helloeva.app.data.repository
 
 import com.helloeva.app.data.model.AnswerDetail
+import com.helloeva.app.data.model.ApiException
 import com.helloeva.app.data.model.AnswerFeedback
 import com.helloeva.app.data.model.AnswerResult
 import com.helloeva.app.data.model.AreaScores
@@ -52,12 +53,12 @@ class RemoteConversationRepository(
             minTotalSelections = response.minTotalSelections,
             steps = response.steps.map { step ->
                 SurveyStep(
-                    id = step.id,
-                    category = step.category,
+                    id = step.key,
+                    category = step.title,
                     question = step.question,
-                    multiSelect = step.multiSelect,
-                    minSelect = step.minSelect,
-                    options = step.options.map { SurveyOption(code = it.code, name = it.name) },
+                    multiSelect = step.selectionType == "MULTIPLE",
+                    minSelect = step.minSelections,
+                    options = step.options.map { SurveyOption(code = it.code, name = it.label) },
                 )
             },
         )
@@ -67,15 +68,23 @@ class RemoteConversationRepository(
         targetGrade: Grade,
         survey: Map<String, Set<String>>,
     ): Conversation {
+        // The survey screen keeps the on-screen labels; the server wants each option's code.
+        val serverSteps = getSurveySteps().steps.associateBy { it.id }
+        fun codes(serverKey: String, pageId: String): List<String> =
+            survey[pageId].orEmpty().map { picked ->
+                serverSteps[serverKey]?.options
+                    ?.firstOrNull { it.name == picked || it.code == picked }?.code
+                    ?: throw IllegalStateException("설문 선택지를 찾지 못했어요: $picked")
+            }
         val surveyDto = BackgroundSurveyDto(
-            job = survey["job"]?.firstOrNull(),
-            student = survey["student"]?.firstOrNull(),
-            recentCourse = survey["course"]?.firstOrNull(),
-            residence = survey["housing"]?.firstOrNull(),
-            leisures = survey["leisure"]?.toList() ?: emptyList(),
-            hobbies = survey["hobby"]?.toList() ?: emptyList(),
-            sports = survey["sport"]?.toList() ?: emptyList(),
-            travels = survey["travel"]?.toList() ?: emptyList(),
+            job = codes("job", "job").firstOrNull(),
+            student = codes("student", "student").firstOrNull(),
+            recentCourse = codes("recentCourse", "course").firstOrNull(),
+            residence = codes("residence", "housing").firstOrNull(),
+            leisures = codes("leisures", "leisure"),
+            hobbies = codes("hobbies", "hobby"),
+            sports = codes("sports", "sport"),
+            travels = codes("travels", "travel"),
         )
         val request = CreateConversationRequest(
             targetGrade = targetGrade.name,
@@ -108,11 +117,29 @@ class RemoteConversationRepository(
             val requestFile = file.asRequestBody("audio/*".toMediaTypeOrNull())
             MultipartBody.Part.createFormData("audio", file.name, requestFile)
         }
-        val response = apiService.submitAnswer(conversationId, index, part)
+        val response = try {
+            apiService.submitAnswer(conversationId, index, part)
+        } catch (e: ApiException) {
+            // An earlier try reached the server but the reply was lost (e.g. a timeout):
+            // the answer is saved, so show what the server has instead of failing.
+            if (e.code == "QUESTION_ALREADY_ANSWERED") savedAnswer(conversationId, index)?.let { return it }
+            throw e
+        }
         return AnswerResult(
             questionText = response.questionText,
             answerText = response.answer.transcript,
             feedback = response.feedback.toDomain(),
+        )
+    }
+
+    /** The saved answer and feedback for a question, or null if the server has no feedback for it yet. */
+    private suspend fun savedAnswer(conversationId: Long, index: Int): AnswerResult? {
+        val q = getConversationDetail(conversationId).questions.firstOrNull { it.questionNumber == index } ?: return null
+        val feedback = q.feedback ?: return null
+        return AnswerResult(
+            questionText = q.questionText ?: "",
+            answerText = q.answer?.transcript ?: "",
+            feedback = feedback,
         )
     }
 
