@@ -1,6 +1,7 @@
 package com.helloeva.app.data.repository
 
 import com.helloeva.app.data.model.AnswerDetail
+import com.helloeva.app.data.model.ApiException
 import com.helloeva.app.data.model.AnswerFeedback
 import com.helloeva.app.data.model.AnswerResult
 import com.helloeva.app.data.model.AreaScores
@@ -116,11 +117,29 @@ class RemoteConversationRepository(
             val requestFile = file.asRequestBody("audio/*".toMediaTypeOrNull())
             MultipartBody.Part.createFormData("audio", file.name, requestFile)
         }
-        val response = apiService.submitAnswer(conversationId, index, part)
+        val response = try {
+            apiService.submitAnswer(conversationId, index, part)
+        } catch (e: ApiException) {
+            // An earlier try reached the server but the reply was lost (e.g. a timeout):
+            // the answer is saved, so show what the server has instead of failing.
+            if (e.code == "QUESTION_ALREADY_ANSWERED") savedAnswer(conversationId, index)?.let { return it }
+            throw e
+        }
         return AnswerResult(
             questionText = response.questionText,
             answerText = response.answer.transcript,
             feedback = response.feedback.toDomain(),
+        )
+    }
+
+    /** The saved answer and feedback for a question, or null if the server has no feedback for it yet. */
+    private suspend fun savedAnswer(conversationId: Long, index: Int): AnswerResult? {
+        val q = getConversationDetail(conversationId).questions.firstOrNull { it.questionNumber == index } ?: return null
+        val feedback = q.feedback ?: return null
+        return AnswerResult(
+            questionText = q.questionText ?: "",
+            answerText = q.answer?.transcript ?: "",
+            feedback = feedback,
         )
     }
 
