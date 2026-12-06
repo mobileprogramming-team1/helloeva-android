@@ -18,6 +18,8 @@ import com.helloeva.app.data.model.SurveyOption
 import com.helloeva.app.data.model.SurveyStep
 import com.helloeva.app.data.model.SurveySteps
 import com.helloeva.app.data.model.Turn
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import com.helloeva.app.data.remote.HelloEvaApiService
 import com.helloeva.app.data.remote.dto.AnswerFeedbackDto
 import com.helloeva.app.data.remote.dto.BackgroundSurveyDto
@@ -169,12 +171,20 @@ class RemoteConversationRepository(
         return createOverallFeedback(conversationId)
     }
 
+    /** Server timestamp ("2026-11-27T19:55:45.996362+09:00") -> "2026년 11월 27일". Unknown formats are shown as they are. */
+    private fun formatDisplayDate(raw: String): String {
+        val date = runCatching { OffsetDateTime.parse(raw).toLocalDate() }
+            .recoverCatching { LocalDateTime.parse(raw).toLocalDate() }
+            .getOrNull() ?: return raw
+        return "${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일"
+    }
+
     private fun ConversationSummaryDto.toDomain(): Conversation {
         return Conversation(
             id = conversationId,
             round = round,
             targetGrade = parseGrade(targetGrade),
-            createdAt = createdAt,
+            createdAt = formatDisplayDate(createdAt),
             status = parseStatus(status),
             resultGrade = overallEstimatedGrade?.let { parseGrade(it) },
             currentQuestion = 1,
@@ -217,7 +227,7 @@ class RemoteConversationRepository(
             id = id,
             round = round,
             targetGrade = targetGrade,
-            createdAt = createdAt,
+            createdAt = formatDisplayDate(createdAt),
             status = status,
             resultGrade = overallEstimatedGrade,
             currentQuestion = currentQuestionNumber ?: (QUESTIONS_PER_TEST + 1), // null = all answered
