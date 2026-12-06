@@ -1,9 +1,16 @@
 package com.helloeva.app.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -67,6 +74,21 @@ fun HelloEvaNavHost(navController: NavHostController = rememberNavController()) 
         }
     }
 
+    // Pick the first screen from the saved token before drawing anything, so a logged-in user
+    // never sees the login screen flash on a slow cold start.
+    val startDestination by produceState<Any?>(initialValue = null) {
+        val tokenManager = container.tokenManager
+        value = when {
+            tokenManager.getAccessToken().isNullOrEmpty() -> LoginRoute
+            tokenManager.isOnboardingDone() -> HomeRoute
+            else -> OnboardingRoute
+        }
+    }
+    val start = startDestination ?: run {
+        Box(Modifier.fillMaxSize().background(Color.White))
+        return
+    }
+
     // The token is removed on logout, withdraw and any 401 (AuthInterceptor).
     LaunchedEffect(Unit) {
         container.tokenManager.accessTokenFlow.collect { token ->
@@ -74,11 +96,8 @@ fun HelloEvaNavHost(navController: NavHostController = rememberNavController()) 
         }
     }
 
-    NavHost(navController = navController, startDestination = LoginRoute) {
+    NavHost(navController = navController, startDestination = start) {
         composable<LoginRoute> {
-            LaunchedEffect(Unit) {
-                if (container.authRepository.isLoggedIn()) goAfterLogin()
-            }
             LoginScreen(onLoginSuccess = ::goAfterLogin)
         }
         composable<OnboardingRoute> {
