@@ -79,15 +79,9 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                 if (error is ClientError && error.reason == ClientErrorCause.Cancelled) {
                     // 사용자가 취소함
                 } else {
-                    // 카카오 SDK 미설정 환경(테스트 등)에서는 테스트 토큰으로 폴백 연동 지원
-                    coroutineScope.launch {
-                        try {
-                            container.tokenManager.saveAccessToken(HelloEvaApp.TEST_JWT_TOKEN)
-                            onLoginSuccess()
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "카카오 로그인 실패: ${error.localizedMessage}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    val msg = "카카오 로그인에 실패했어요. 다시 시도해 주세요."
+                    errorMessage = msg
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             } else if (token != null) {
                 handleKakaoToken(token.accessToken)

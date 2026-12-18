@@ -21,6 +21,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Brings the user back from the Kakao account login page (browser) to the app.
+             Scheme = "kakao" + kakao_native_app_key in strings.xml. -->
+        <activity
+            android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="oauth"
+                    android:scheme="kakao549619c19b9f9fe4c9bfceb94cc2fa21" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>
