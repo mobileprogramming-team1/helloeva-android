@@ -33,7 +33,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="oauth"
-                    android:scheme="kakao549619c19b9f9fe4c9bfceb94cc2fa21" />
+                    android:scheme="kakao114a81cb5d1ec3eb40919e11fe809a2d" />
             </intent-filter>
         </activity>
     </application>
